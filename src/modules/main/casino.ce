@@ -1,0 +1,630 @@
+<DOMContainer width="100%" height="100%">
+  <div class="adriatic-casino-layer">
+    <div class="adriatic-casino">
+      <div class="adriatic-casino-header">
+        <strong>{{ title() }}</strong>
+        <span>Cash ${{ money() }}</span>
+        <button type="button" click={leave}>Leave</button>
+      </div>
+      <p class="adriatic-casino-status">{{ status() }}</p>
+
+      @if (game() === 'slots') {
+        <p class="adriatic-reels">{{ reelText() }}</p>
+        <div class="adriatic-casino-keys">
+          <button type="button" click={spinSlots}>Spin ${{ bet() }}</button>
+        </div>
+      }
+
+      @if (game() === 'poker') {
+        <div class="adriatic-cards">
+          @for ((card, index) of pokerCards()) {
+            <button type="button" class={{held: card.held}} click={toggleHold(index)}>{{ card.label }}</button>
+          }
+        </div>
+        <div class="adriatic-casino-keys">
+          @if (!pokerDealt()) {
+            <button type="button" click={dealPoker}>Deal ${{ bet() }}</button>
+          }
+          @if (pokerDealt()) {
+            <button type="button" click={drawPoker}>Draw</button>
+          }
+        </div>
+      }
+
+      @if (game() === 'blackjack') {
+        <p>Dealer: {{ blackjackDealerText() }}</p>
+        <p>You: {{ blackjackPlayerText() }}</p>
+        <div class="adriatic-casino-keys">
+          @if (!bjActive()) {
+            <button type="button" click={dealBlackjack}>Deal ${{ bet() }}</button>
+          }
+          @if (bjActive()) {
+            <button type="button" click={hitBlackjack}>Hit</button>
+            <button type="button" click={standBlackjack}>Stand</button>
+            <button type="button" click={doubleBlackjack}>Double</button>
+            <button type="button" click={splitBlackjack}>Split</button>
+          }
+          @if (bjSplit()) {
+            <button type="button" click={hitBlackjack}>Hit</button>
+            <button type="button" click={standBlackjack}>Stand</button>
+          }
+        </div>
+      }
+
+      @if (game() === 'baccarat') {
+        <p>Player: {{ baccaratPlayerText() }}</p>
+        <p>Banker: {{ baccaratBankerText() }}</p>
+        <div class="adriatic-casino-keys">
+          <button type="button" click={dealBaccarat('player')}>Player ${{ bet() }}</button>
+          <button type="button" click={dealBaccarat('banker')}>Banker ${{ bet() }}</button>
+          <button type="button" click={dealBaccarat('tie')}>Tie ${{ bet() }}</button>
+        </div>
+      }
+
+      @if (game() === 'holdem') {
+        <p>Board: {{ holdemBoardText() }}</p>
+        <p>You: {{ holdemHeroText() }}</p>
+        <p>{{ holdemSeatText() }}</p>
+        <p>Pot ${{ holdemPot() }}</p>
+        <div class="adriatic-casino-keys">
+          @if (!holdemActive()) {
+            <button type="button" click={dealHoldem}>Deal blinds $5/$10</button>
+          }
+          @if (holdemActive()) {
+            <button type="button" click={holdemFold}>Fold</button>
+            <button type="button" click={holdemCall}>{{ holdemCallLabel() }}</button>
+            <button type="button" click={holdemRaise}>Raise</button>
+          }
+        </div>
+      }
+
+      @if (game() !== 'holdem') {
+        <div class="adriatic-casino-keys">
+          <button type="button" click={setBet(5)}>$5</button>
+          <button type="button" click={setBet(10)}>$10</button>
+          <button type="button" click={setBet(25)}>$25</button>
+          <button type="button" click={setBet(50)}>$50</button>
+        </div>
+      }
+    </div>
+  </div>
+</DOMContainer>
+
+<script>
+  import { computed, signal } from "canvasengine";
+
+  const { data, onFinish } = defineProps();
+  const payload = computed(() => data() || {});
+  const game = computed(() => payload().game || "slots");
+  const title = computed(() => payload().title || "Casino");
+  const money = signal(Number(payload().money) || 0);
+  const bet = signal(Number(payload().bet) || 10);
+  const status = signal("Pick a bet, then play.");
+
+  const SUITS = ["S", "H", "D", "C"];
+  const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+
+  const leave = () => {
+    if (onFinish) onFinish({ money: money() });
+  };
+
+  const setBet = (amount) => () => {
+    if (pokerDealt() || bjActive() || bjSplit() || holdemActive()) return;
+    bet.set(amount);
+    status.set("Bet is $" + amount + ".");
+  };
+
+  const canBet = (amount) => {
+    if (money() < amount) {
+      status.set("Not enough cash for that bet.");
+      return false;
+    }
+    return true;
+  };
+
+  const take = (amount) => {
+    money.set(money() - amount);
+  };
+
+  const pay = (amount) => {
+    money.set(money() + amount);
+  };
+
+  function freshDeck() {
+    const deck = [];
+    for (const suit of SUITS) {
+      for (const rank of RANKS) deck.push({ rank, suit, label: rank + suit, held: false });
+    }
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    return deck;
+  }
+
+  const rankValue = (rank) => {
+    if (rank === "A") return 14;
+    if (rank === "K") return 13;
+    if (rank === "Q") return 12;
+    if (rank === "J") return 11;
+    return Number(rank);
+  };
+
+  const cardPoints = (card) => {
+    if (card.rank === "A") return 11;
+    if (["K", "Q", "J", "10"].includes(card.rank)) return 10;
+    return Number(card.rank);
+  };
+
+  const handTotal = (cards) => {
+    let total = cards.reduce((sum, card) => sum + cardPoints(card), 0);
+    let aces = cards.filter((card) => card.rank === "A").length;
+    while (total > 21 && aces) {
+      total -= 10;
+      aces--;
+    }
+    return total;
+  };
+
+  const labels = (cards) => cards.map((card) => card.label).join(" ");
+
+  // slots
+  const SYMBOLS = ["7", "BAR", "CHERRY", "BELL", "LEMON"];
+  const reels = signal(["7", "BAR", "CHERRY"]);
+  const reelText = computed(() => reels().join("   "));
+  const spinSlots = () => {
+    const stake = bet();
+    if (!canBet(stake)) return;
+    take(stake);
+    const next = [0, 1, 2].map(() => SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)]);
+    reels.set(next);
+    let win = 0;
+    if (next[0] === next[1] && next[1] === next[2]) {
+      win = stake * (next[0] === "7" ? 20 : next[0] === "BAR" ? 10 : 6);
+    } else if (next.filter((symbol) => symbol === "CHERRY").length >= 2) {
+      win = stake * 2;
+    }
+    if (win) {
+      pay(win);
+      status.set("Winner. Paid $" + win + ".");
+    } else {
+      status.set("No win.");
+    }
+  };
+
+  // video poker, Jacks or Better
+  const pokerDeck = signal([]);
+  const pokerHand = signal([]);
+  const pokerDealt = signal(false);
+  const pokerCards = computed(() => pokerHand());
+  const dealPoker = () => {
+    const stake = bet();
+    if (!canBet(stake)) return;
+    take(stake);
+    const deck = freshDeck();
+    pokerHand.set(deck.splice(0, 5));
+    pokerDeck.set(deck);
+    pokerDealt.set(true);
+    status.set("Tap cards to hold, then Draw.");
+  };
+  const toggleHold = (index) => () => {
+    if (!pokerDealt()) return;
+    pokerHand.set(pokerHand().map((card, i) => i === index ? { ...card, held: !card.held } : card));
+  };
+  const pokerRankName = (cards) => {
+    const values = cards.map((card) => rankValue(card.rank)).sort((a, b) => a - b);
+    const suits = cards.map((card) => card.suit);
+    const flush = suits.every((suit) => suit === suits[0]);
+    const unique = [...new Set(values)];
+    const wheel = unique.join() === "2,3,4,5,14";
+    const straight = unique.length === 5 && (wheel || unique[4] - unique[0] === 4);
+    const counts = {};
+    for (const value of values) counts[value] = (counts[value] || 0) + 1;
+    const groups = Object.values(counts).sort((a, b) => b - a);
+    const pairValues = Object.keys(counts).filter((value) => counts[value] === 2).map(Number);
+    if (flush && straight && values.includes(14) && values.includes(13)) return { name: "Royal flush", pay: 800 };
+    if (flush && straight) return { name: "Straight flush", pay: 50 };
+    if (groups[0] === 4) return { name: "Four of a kind", pay: 25 };
+    if (groups[0] === 3 && groups[1] === 2) return { name: "Full house", pay: 9 };
+    if (flush) return { name: "Flush", pay: 6 };
+    if (straight) return { name: "Straight", pay: 4 };
+    if (groups[0] === 3) return { name: "Three of a kind", pay: 3 };
+    if (groups[0] === 2 && groups[1] === 2) return { name: "Two pair", pay: 2 };
+    if (pairValues.some((value) => value >= 11)) return { name: "Jacks or better", pay: 1 };
+    return { name: "Nothing", pay: 0 };
+  };
+  const drawPoker = () => {
+    if (!pokerDealt()) return;
+    const deck = pokerDeck().slice();
+    const next = pokerHand().map((card) => card.held ? card : deck.pop());
+    pokerHand.set(next);
+    pokerDeck.set(deck);
+    pokerDealt.set(false);
+    const result = pokerRankName(next);
+    const win = result.pay * bet();
+    if (win) pay(win);
+    status.set(result.name + (win ? ". Paid $" + win + "." : "."));
+  };
+
+  // blackjack
+  const bjDeck = signal([]);
+  const bjDealer = signal([]);
+  const bjHands = signal([]);
+  const bjActive = signal(false);
+  const bjSplit = signal(false);
+  const bjHandIndex = signal(0);
+  const bjBets = signal([]);
+  const blackjackDealerText = () => {
+    const cards = bjDealer();
+    if (!cards.length) return "-";
+    if (bjActive() || bjSplit()) return cards[0].label + " ??";
+    return labels(cards) + " (" + handTotal(cards) + ")";
+  };
+  const blackjackPlayerText = () => {
+    const hands = bjHands();
+    if (!hands.length) return "-";
+    return hands.map((hand, index) => (hands.length > 1 ? "Hand " + (index + 1) + ": " : "") + labels(hand) + " (" + handTotal(hand) + ")").join(" | ");
+  };
+  const dealBlackjack = () => {
+    const stake = bet();
+    if (!canBet(stake)) return;
+    take(stake);
+    const deck = freshDeck();
+    const player = [deck.pop(), deck.pop()];
+    const dealer = [deck.pop(), deck.pop()];
+    bjDeck.set(deck);
+    bjDealer.set(dealer);
+    bjHands.set([player]);
+    bjBets.set([stake]);
+    bjHandIndex.set(0);
+    bjSplit.set(false);
+    if (handTotal(player) === 21 || handTotal(dealer) === 21) {
+      bjActive.set(false);
+      settleBlackjack();
+      return;
+    }
+    bjActive.set(true);
+    status.set("Hit, stand, double, or split.");
+  };
+  const currentHand = () => bjHands()[bjHandIndex()];
+  const replaceHand = (hand) => {
+    bjHands.set(bjHands().map((item, index) => index === bjHandIndex() ? hand : item));
+  };
+  const hitBlackjack = () => {
+    if (!bjActive() && !bjSplit()) return;
+    const deck = bjDeck().slice();
+    const hand = currentHand().concat([deck.pop()]);
+    bjDeck.set(deck);
+    replaceHand(hand);
+    if (handTotal(hand) >= 21) standBlackjack();
+    else status.set("Hand total " + handTotal(hand) + ".");
+  };
+  const finishBlackjackHand = () => {
+    if (bjSplit() && bjHandIndex() === 0) {
+      bjHandIndex.set(1);
+      status.set("Play the second hand.");
+      return;
+    }
+    bjActive.set(false);
+    bjSplit.set(false);
+    settleBlackjack();
+  };
+  const standBlackjack = () => {
+    if (!bjActive() && !bjSplit()) return;
+    finishBlackjackHand();
+  };
+  const doubleBlackjack = () => {
+    if (!bjActive() || currentHand().length !== 2) return;
+    const stake = bjBets()[bjHandIndex()];
+    if (!canBet(stake)) return;
+    take(stake);
+    bjBets.set(bjBets().map((amount, index) => index === bjHandIndex() ? amount * 2 : amount));
+    const deck = bjDeck().slice();
+    replaceHand(currentHand().concat([deck.pop()]));
+    bjDeck.set(deck);
+    finishBlackjackHand();
+  };
+  const splitBlackjack = () => {
+    if (!bjActive() || bjHands().length !== 1) return;
+    const hand = currentHand();
+    if (hand.length !== 2 || hand[0].rank !== hand[1].rank) {
+      status.set("Split needs a pair.");
+      return;
+    }
+    const stake = bjBets()[0];
+    if (!canBet(stake)) return;
+    take(stake);
+    const deck = bjDeck().slice();
+    bjHands.set([[hand[0], deck.pop()], [hand[1], deck.pop()]]);
+    bjDeck.set(deck);
+    bjBets.set([stake, stake]);
+    bjActive.set(false);
+    bjSplit.set(true);
+    bjHandIndex.set(0);
+    status.set("Split. Play the first hand.");
+  };
+  const settleBlackjack = () => {
+    const dealer = bjDealer().slice();
+    const deck = bjDeck().slice();
+    while (handTotal(dealer) < 17) dealer.push(deck.pop());
+    bjDealer.set(dealer);
+    bjDeck.set(deck);
+    const dealerTotal = handTotal(dealer);
+    let payout = 0;
+    bjHands().forEach((hand, index) => {
+      const total = handTotal(hand);
+      const stake = bjBets()[index];
+      if (total > 21) return;
+      if (dealerTotal > 21 || total > dealerTotal) payout += stake * 2;
+      else if (total === dealerTotal) payout += stake;
+      if (hand.length === 2 && total === 21 && bjHands().length === 1 && dealerTotal !== 21) {
+        payout += Math.floor(stake / 2);
+      }
+    });
+    if (payout) pay(payout);
+    status.set("Dealer " + dealerTotal + ". Returned $" + payout + ".");
+  };
+
+  // baccarat
+  const bacPlayer = signal([]);
+  const bacBanker = signal([]);
+  const baccaratPlayerText = () => bacPlayer().length ? labels(bacPlayer()) + " (" + baccaratTotal(bacPlayer()) + ")" : "-";
+  const baccaratBankerText = () => bacBanker().length ? labels(bacBanker()) + " (" + baccaratTotal(bacBanker()) + ")" : "-";
+  const baccaratTotal = (cards) => cards.reduce((sum, card) => sum + (cardPoints(card) % 10), 0) % 10;
+  const dealBaccarat = (side) => () => {
+    const stake = bet();
+    if (!canBet(stake)) return;
+    take(stake);
+    const deck = freshDeck();
+    const player = [deck.pop(), deck.pop()];
+    const banker = [deck.pop(), deck.pop()];
+    let playerTotal = baccaratTotal(player);
+    let bankerTotal = baccaratTotal(banker);
+    let playerThird = null;
+    if (playerTotal < 8 && bankerTotal < 8) {
+      if (playerTotal <= 5) {
+        playerThird = deck.pop();
+        player.push(playerThird);
+        playerTotal = baccaratTotal(player);
+      }
+      const bankerDraws = playerThird
+        ? bankerShouldDraw(bankerTotal, cardPoints(playerThird) % 10)
+        : bankerTotal <= 5;
+      if (bankerDraws) {
+        banker.push(deck.pop());
+        bankerTotal = baccaratTotal(banker);
+      }
+    }
+    bacPlayer.set(player);
+    bacBanker.set(banker);
+    let payout = 0;
+    if (playerTotal === bankerTotal) {
+      if (side === "tie") payout = stake * 9;
+      else payout = stake;
+    } else if (side === "player" && playerTotal > bankerTotal) payout = stake * 2;
+    else if (side === "banker" && bankerTotal > playerTotal) payout = stake + Math.floor(stake * 0.95);
+    if (payout) pay(payout);
+    const winner = playerTotal === bankerTotal ? "Tie" : playerTotal > bankerTotal ? "Player" : "Banker";
+    status.set(winner + " wins. Returned $" + payout + ".");
+  };
+  const bankerShouldDraw = (total, third) => {
+    if (total <= 2) return true;
+    if (total === 3) return third !== 8;
+    if (total === 4) return third >= 2 && third <= 7;
+    if (total === 5) return third >= 4 && third <= 7;
+    if (total === 6) return third === 6 || third === 7;
+    return false;
+  };
+
+  // hold'em, two computer seats
+  const holdemDeck = signal([]);
+  const holdemHero = signal([]);
+  const holdemBoard = signal([]);
+  const holdemSeats = signal([]);
+  const holdemPot = signal(0);
+  const holdemActive = signal(false);
+  const holdemToCall = signal(0);
+  const holdemStreet = signal(0);
+  const holdemBoardText = () => holdemBoard().length ? labels(holdemBoard()) : "-";
+  const holdemHeroText = () => holdemHero().length ? labels(holdemHero()) : "-";
+  const holdemSeatText = () => holdemSeats().map((seat) => seat.name + (seat.folded ? " folded" : " in")).join(" · ");
+  const holdemCallLabel = () => holdemToCall() > 0 ? "Call $" + holdemToCall() : "Check";
+  const dealHoldem = () => {
+    if (!canBet(15)) return;
+    const deck = freshDeck();
+    take(15);
+    holdemHero.set([deck.pop(), deck.pop()]);
+    holdemSeats.set([
+      { name: "Left", cards: [deck.pop(), deck.pop()], folded: false, stackBet: 10 },
+      { name: "Right", cards: [deck.pop(), deck.pop()], folded: false, stackBet: 10 },
+    ]);
+    holdemDeck.set(deck);
+    holdemBoard.set([]);
+    holdemPot.set(35);
+    holdemToCall.set(0);
+    holdemStreet.set(0);
+    holdemActive.set(true);
+    status.set("You posted $15 in blinds. Check, raise, or fold.");
+  };
+  const liveSeats = () => holdemSeats().filter((seat) => !seat.folded);
+  const advanceHoldem = () => {
+    const street = holdemStreet();
+    const deck = holdemDeck().slice();
+    const board = holdemBoard().slice();
+    if (street === 0) board.push(deck.pop(), deck.pop(), deck.pop());
+    else if (street < 3) board.push(deck.pop());
+    holdemDeck.set(deck);
+    holdemBoard.set(board);
+    holdemToCall.set(0);
+    if (street >= 3 || liveSeats().length === 0) {
+      showdownHoldem();
+      return;
+    }
+    holdemStreet.set(street + 1);
+    computerActs();
+    status.set("Street dealt. Check, raise, or fold.");
+  };
+  const computerActs = () => {
+    let pot = holdemPot();
+    let call = holdemToCall();
+    const seats = holdemSeats().map((seat) => {
+      if (seat.folded) return seat;
+      const high = Math.max(...seat.cards.map((card) => rankValue(card.rank)));
+      if (call >= 20 && high < 11) return { ...seat, folded: true };
+      if (call > 0) {
+        pot += call;
+        return seat;
+      }
+      if (high >= 13 && Math.random() < 0.45) {
+        pot += 10;
+        call = 10;
+      }
+      return seat;
+    });
+    holdemSeats.set(seats);
+    holdemPot.set(pot);
+    holdemToCall.set(call);
+  };
+  const holdemFold = () => {
+    if (!holdemActive()) return;
+    holdemActive.set(false);
+    status.set("You folded. Pot stays with the table.");
+  };
+  const holdemCall = () => {
+    if (!holdemActive()) return;
+    const call = holdemToCall();
+    if (call && !canBet(call)) return;
+    if (call) {
+      take(call);
+      holdemPot.set(holdemPot() + call);
+      holdemToCall.set(0);
+    }
+    advanceHoldem();
+  };
+  const holdemRaise = () => {
+    if (!holdemActive()) return;
+    const extra = holdemToCall() + 10;
+    if (!canBet(extra)) return;
+    take(extra);
+    holdemPot.set(holdemPot() + extra);
+    holdemToCall.set(10);
+    computerActs();
+    if (liveSeats().length === 0) {
+      pay(holdemPot());
+      holdemActive.set(false);
+      status.set("Everyone folded. You take $" + holdemPot() + ".");
+      return;
+    }
+    status.set("You raised. Call or fold the computer raise, or check if it is clear.");
+    if (holdemToCall() === 0) advanceHoldem();
+  };
+  const bestScore = (cards) => {
+    const values = cards.map((card) => rankValue(card.rank)).sort((a, b) => b - a);
+    const flushSuit = SUITS.find((suit) => cards.filter((card) => card.suit === suit).length >= 5);
+    const flushCards = flushSuit ? cards.filter((card) => card.suit === flushSuit) : [];
+    const unique = [...new Set(values)];
+    const straightHigh = (list) => {
+      const nums = [...new Set(list)].sort((a, b) => b - a);
+      if (nums.includes(14)) nums.push(1);
+      for (let i = 0; i < nums.length - 4; i++) {
+        if (nums[i] - nums[i + 4] === 4) return nums[i] === 1 ? 5 : nums[i];
+      }
+      return 0;
+    };
+    const counts = {};
+    for (const value of values) counts[value] = (counts[value] || 0) + 1;
+    const ranked = Object.keys(counts).map(Number).sort((a, b) => counts[b] - counts[a] || b - a);
+    if (flushCards.length >= 5) {
+      const sf = straightHigh(flushCards.map((card) => rankValue(card.rank)));
+      if (sf) return 800 + sf;
+    }
+    if (counts[ranked[0]] === 4) return 700 + ranked[0];
+    if (counts[ranked[0]] === 3 && counts[ranked[1]] >= 2) return 600 + ranked[0];
+    if (flushCards.length >= 5) return 500 + Math.max(...flushCards.map((card) => rankValue(card.rank)));
+    const straight = straightHigh(unique);
+    if (straight) return 400 + straight;
+    if (counts[ranked[0]] === 3) return 300 + ranked[0];
+    if (counts[ranked[0]] === 2 && counts[ranked[1]] === 2) return 200 + ranked[0];
+    if (counts[ranked[0]] === 2) return 100 + ranked[0];
+    return values[0];
+  };
+  const showdownHoldem = () => {
+    const board = holdemBoard();
+    const hero = bestScore(holdemHero().concat(board));
+    let best = hero;
+    let winner = "You";
+    for (const seat of liveSeats()) {
+      const score = bestScore(seat.cards.concat(board));
+      if (score > best) {
+        best = score;
+        winner = seat.name;
+      }
+    }
+    holdemActive.set(false);
+    if (winner === "You") {
+      pay(holdemPot());
+      status.set("You win the pot, $" + holdemPot() + ".");
+    } else {
+      status.set(winner + " wins the showdown.");
+    }
+  };
+
+  if (game() === "slots") {
+    bet.set(Number(payload().bet) || 5);
+    status.set("Three reels. Match symbols to get paid.");
+  }
+  if (game() === "poker") status.set("Jacks or Better. Deal, hold, draw.");
+  if (game() === "blackjack") status.set("Dealer stands on 17. Double and split are open.");
+  if (game() === "baccarat") status.set("Bet Player, Banker, or Tie.");
+  if (game() === "holdem") status.set("Two computer players. Blinds are $5 and $10.");
+</script>
+
+<style>
+  .adriatic-casino-layer {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.62);
+    pointer-events: auto;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  .adriatic-casino {
+    width: min(560px, 100%);
+    max-height: 100%;
+    overflow: auto;
+    background: #1c1712;
+    color: #f4ead7;
+    border: 2px solid #c9a45a;
+    padding: 12px;
+    box-sizing: border-box;
+    font-size: 16px;
+  }
+  .adriatic-casino-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .adriatic-casino button, .adriatic-cards button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+    padding: 8px;
+  }
+  .adriatic-casino-status, .adriatic-casino p { margin: 8px 0; line-height: 1.3; }
+  .adriatic-casino-keys, .adriatic-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .adriatic-cards button.held { outline: 3px solid #ffe08a; }
+  .adriatic-reels {
+    font-size: 28px;
+    letter-spacing: 0.08em;
+    text-align: center;
+  }
+</style>

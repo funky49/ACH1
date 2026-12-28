@@ -2,6 +2,7 @@ import { provideClientGlobalConfig, provideClientModules, Presets, withMobile } 
 import { provideMain } from "../modules/main";
 import { provideTiledMap } from "@rpgjs/tiledmap/client";
 import Arcade from "../modules/main/arcade.ce";
+import Casino from "../modules/main/casino.ce";
 
 const characterSheet = (id: string, image: string) => ({
   id,
@@ -75,6 +76,11 @@ export default {
           labelSheet("label-cape-may"),
           labelSheet("label-pleasantville"),
           labelSheet("label-somers-point"),
+          labelSheet("label-south-jersey"),
+          labelSheet("label-delaware"),
+          labelSheet("label-ferry"),
+          labelSheet("label-new-york-city"),
+          labelSheet("label-philadelphia"),
           labelSheet("label-ocean"),
           labelSheet("label-beach"),
           labelSheet("label-bay"),
@@ -87,6 +93,10 @@ export default {
           {
             id: "arcade",
             component: Arcade,
+          },
+          {
+            id: "casino",
+            component: Casino,
           },
         ],
       },
