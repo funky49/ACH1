@@ -1,0 +1,564 @@
+<DOMContainer width="100%" height="100%">
+  <div class="adriatic-arcade-layer">
+    <div class="adriatic-arcade">
+      <div class="adriatic-arcade-header">
+        <strong>{{ title() }}</strong>
+        <button type="button" class="adriatic-arcade-close" click={leave}>Leave</button>
+      </div>
+      <p class="adriatic-arcade-status">{{ status() }}</p>
+
+      @if (game() === 'match3') {
+        <div class="adriatic-grid match3">
+          @for ((cell, index) of matchCells()) {
+            <button
+              type="button"
+              class={{selected: matchSelected() === index}}
+              style={{background: matchColor(cell)}}
+              click={pickMatch(index)}
+            >{{ cell }}</button>
+          }
+        </div>
+      }
+
+      @if (game() === 'solitaire') {
+        <div class="solitaire">
+          <div class="solitaire-row">
+            <button type="button" click={drawStock}>Stock {{ stockCount() }}</button>
+            <button type="button" class={{selected: selectedPile() === 'waste'}} click={pickWaste}>Waste {{ wasteLabel() }}</button>
+            @for ((card, fi) of foundations()) {
+              <button type="button" click={pickFoundation(fi)}>{{ foundationLabel(card) }}</button>
+            }
+          </div>
+          <div class="solitaire-row">
+            @for ((pile, pi) of tableau()) {
+              <button type="button" class={{selected: selectedPile() === ('t' + pi)}} click={pickTableau(pi)}>
+                {{ tableauLabel(pile) }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      @if (game() === 'sudoku') {
+        <div class="adriatic-grid sudoku">
+          @for ((cell, index) of sudokuCells()) {
+            <button
+              type="button"
+              class={{given: cell.given, selected: sudokuSelected() === index}}
+              click={pickSudoku(index)}
+            >{{ cell.value || '' }}</button>
+          }
+        </div>
+        <div class="adriatic-arcade-keys">
+          @for (n of [1,2,3,4]) {
+            <button type="button" click={setSudoku(n)}>{{ n }}</button>
+          }
+          <button type="button" click={checkSudoku}>Check</button>
+        </div>
+      }
+
+      @if (game() === '2048') {
+        <div class="adriatic-grid twenty">
+          @for (cell of twentyCells()) {
+            <div class="twenty-cell">{{ cell || '' }}</div>
+          }
+        </div>
+        <div class="adriatic-arcade-keys">
+          <button type="button" click={move2048('left')}>Left</button>
+          <button type="button" click={move2048('up')}>Up</button>
+          <button type="button" click={move2048('down')}>Down</button>
+          <button type="button" click={move2048('right')}>Right</button>
+        </div>
+      }
+
+      @if (game() === 'word') {
+        <p class="adriatic-arcade-status">Unscramble: {{ scramble() }}</p>
+        <p class="adriatic-arcade-status">{{ wordGuess() || ' ' }}</p>
+        <div class="adriatic-arcade-keys">
+          @for ((letter, index) of wordLetters()) {
+            <button type="button" disabled={letter.used} click={addLetter(index)}>{{ letter.ch }}</button>
+          }
+        </div>
+        <div class="adriatic-arcade-keys">
+          <button type="button" click={clearWord}>Clear</button>
+          <button type="button" click={submitWord}>Guess</button>
+        </div>
+      }
+    </div>
+  </div>
+</DOMContainer>
+
+<script>
+  import { computed, signal } from "canvasengine";
+
+  const { data, onFinish } = defineProps();
+  const payload = computed(() => data() || {});
+  const game = computed(() => payload().game || "match3");
+  const title = computed(() => payload().title || "Arcade");
+  const status = signal("Play a short round, then leave.");
+  const finished = signal(false);
+
+  const leave = () => {
+    if (onFinish) onFinish({ done: finished() });
+  };
+
+  const endRound = (message) => {
+    finished.set(true);
+    status.set(message);
+  };
+
+  // --- match-3 ---
+  const MATCH_COLORS = ["#c44536", "#2a9d8f", "#e9c46a", "#4c6ef5"];
+  const matchBoard = signal(makeMatchBoard());
+  const matchSelected = signal(-1);
+  const matchScore = signal(0);
+  const matchMoves = signal(10);
+  const matchCells = computed(() => matchBoard());
+
+  function makeMatchBoard() {
+    const cells = [];
+    for (let i = 0; i < 36; i++) cells.push(1 + Math.floor(Math.random() * 4));
+    return cells;
+  }
+  const matchColor = (cell) => MATCH_COLORS[(cell || 1) - 1];
+  const neighbors = (a, b) => {
+    const ax = a % 6, ay = Math.floor(a / 6);
+    const bx = b % 6, by = Math.floor(b / 6);
+    return Math.abs(ax - bx) + Math.abs(ay - by) === 1;
+  };
+  const clearMatches = (board) => {
+    const mark = Array(36).fill(false);
+    for (let y = 0; y < 6; y++) {
+      for (let x = 0; x < 4; x++) {
+        const i = y * 6 + x;
+        if (board[i] && board[i] === board[i + 1] && board[i] === board[i + 2]) {
+          mark[i] = mark[i + 1] = mark[i + 2] = true;
+        }
+      }
+    }
+    for (let x = 0; x < 6; x++) {
+      for (let y = 0; y < 4; y++) {
+        const i = y * 6 + x;
+        if (board[i] && board[i] === board[i + 6] && board[i] === board[i + 12]) {
+          mark[i] = mark[i + 6] = mark[i + 12] = true;
+        }
+      }
+    }
+    let cleared = 0;
+    const next = board.slice();
+    for (let i = 0; i < 36; i++) {
+      if (mark[i]) {
+        next[i] = 0;
+        cleared++;
+      }
+    }
+    for (let x = 0; x < 6; x++) {
+      const col = [];
+      for (let y = 5; y >= 0; y--) {
+        const v = next[y * 6 + x];
+        if (v) col.push(v);
+      }
+      while (col.length < 6) col.push(1 + Math.floor(Math.random() * 4));
+      for (let y = 5, k = 0; y >= 0; y--, k++) next[y * 6 + x] = col[k];
+    }
+    return { next, cleared };
+  };
+  const pickMatch = (index) => () => {
+    if (finished() || game() !== "match3") return;
+    const selected = matchSelected();
+    if (selected < 0) {
+      matchSelected.set(index);
+      return;
+    }
+    if (selected === index) {
+      matchSelected.set(-1);
+      return;
+    }
+    if (!neighbors(selected, index)) {
+      matchSelected.set(index);
+      return;
+    }
+    const board = matchBoard().slice();
+    const tmp = board[selected];
+    board[selected] = board[index];
+    board[index] = tmp;
+    let result = clearMatches(board);
+    let gained = result.cleared;
+    let guard = 0;
+    while (result.cleared && guard < 8) {
+      result = clearMatches(result.next);
+      gained += result.cleared;
+      guard++;
+    }
+    matchBoard.set(result.next);
+    matchSelected.set(-1);
+    matchMoves.set(matchMoves() - 1);
+    matchScore.set(matchScore() + gained);
+    if (matchScore() >= 12) {
+      endRound("You won the match-3 round.");
+    } else if (matchMoves() <= 0) {
+      endRound("No moves left. You lost this round.");
+    } else {
+      status.set("Score " + matchScore() + ". Moves left " + matchMoves() + ".");
+    }
+  };
+
+  // --- tiny solitaire ---
+  const SUITS = ["S", "H", "D", "C"];
+  const RED = { H: true, D: true };
+  const makeCard = (rank, suit) => ({ rank, suit, red: !!RED[suit] });
+  const cardText = (card) => card ? (card.rank + card.suit) : "-";
+  const stock = signal([]);
+  const waste = signal([]);
+  const foundations = signal([null, null, null, null]);
+  const tableau = signal([[], [], []]);
+  const selectedPile = signal("");
+  const stockCount = computed(() => stock().length);
+  const wasteLabel = () => cardText(waste()[waste().length - 1]);
+  const foundationLabel = (card) => card ? cardText(card) : "A";
+  const tableauLabel = (pile) => pile.length ? pile.map(cardText).join(" ") : "empty";
+
+  function dealSolitaire() {
+    const deck = [];
+    for (const suit of SUITS) {
+      for (let rank = 1; rank <= 4; rank++) deck.push(makeCard(rank, suit));
+    }
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    tableau.set([
+      [deck.pop()],
+      [deck.pop(), deck.pop()],
+      [deck.pop(), deck.pop(), deck.pop()],
+    ]);
+    stock.set(deck);
+    waste.set([]);
+    foundations.set([null, null, null, null]);
+    selectedPile.set("");
+  }
+  dealSolitaire();
+
+  const topOf = (pileName) => {
+    if (pileName === "waste") return waste()[waste().length - 1] || null;
+    if (pileName.startsWith("t")) {
+      const pile = tableau()[Number(pileName.slice(1))];
+      return pile[pile.length - 1] || null;
+    }
+    return null;
+  };
+  const removeTop = (pileName) => {
+    if (pileName === "waste") {
+      const next = waste().slice(0, -1);
+      waste.set(next);
+      return;
+    }
+    if (pileName.startsWith("t")) {
+      const idx = Number(pileName.slice(1));
+      const next = tableau().map((pile, i) => i === idx ? pile.slice(0, -1) : pile);
+      tableau.set(next);
+    }
+  };
+  const canStack = (card, dest) => {
+    if (!dest) return true;
+    return card.red !== dest.red && card.rank === dest.rank - 1;
+  };
+  const drawStock = () => {
+    if (finished() || game() !== "solitaire") return;
+    if (!stock().length) {
+      stock.set(waste().slice().reverse());
+      waste.set([]);
+      status.set("Restocked the waste.");
+      return;
+    }
+    const nextStock = stock().slice();
+    const card = nextStock.pop();
+    stock.set(nextStock);
+    waste.set([...waste(), card]);
+    selectedPile.set("waste");
+    status.set("Drew " + cardText(card) + ".");
+  };
+  const pickWaste = () => {
+    if (finished()) return;
+    selectedPile.set("waste");
+  };
+  const tryFoundation = (card) => {
+    const fi = SUITS.indexOf(card.suit);
+    const current = foundations()[fi];
+    const need = current ? current.rank + 1 : 1;
+    if (card.rank !== need) return false;
+    const next = foundations().slice();
+    next[fi] = card;
+    foundations.set(next);
+    return true;
+  };
+  const checkSolitaireWin = () => {
+    if (foundations().every((card) => card && card.rank === 4)) {
+      endRound("You finished the solitaire deal.");
+    }
+  };
+  const pickFoundation = (fi) => () => {
+    if (finished() || game() !== "solitaire") return;
+    const from = selectedPile();
+    const card = topOf(from);
+    if (!card) return;
+    if (SUITS[fi] !== card.suit) {
+      status.set("That foundation is a different suit.");
+      return;
+    }
+    if (!tryFoundation(card)) {
+      status.set("That card cannot go on the foundation yet.");
+      return;
+    }
+    removeTop(from);
+    selectedPile.set("");
+    status.set("Moved " + cardText(card) + " to the foundation.");
+    checkSolitaireWin();
+  };
+  const pickTableau = (pi) => () => {
+    if (finished() || game() !== "solitaire") return;
+    const destName = "t" + pi;
+    const from = selectedPile();
+    if (!from) {
+      selectedPile.set(destName);
+      return;
+    }
+    if (from === destName) {
+      const card = topOf(from);
+      if (card && tryFoundation(card)) {
+        removeTop(from);
+        selectedPile.set("");
+        status.set("Moved " + cardText(card) + " to the foundation.");
+        checkSolitaireWin();
+        return;
+      }
+      selectedPile.set("");
+      return;
+    }
+    const card = topOf(from);
+    const dest = topOf(destName);
+    if (!card || !canStack(card, dest)) {
+      selectedPile.set(destName);
+      status.set("That stack does not fit.");
+      return;
+    }
+    removeTop(from);
+    const next = tableau().map((pile, i) => i === pi ? [...pile, card] : pile);
+    tableau.set(next);
+    selectedPile.set("");
+    status.set("Moved " + cardText(card) + ".");
+  };
+
+  // --- 4x4 sudoku ---
+  const SUDOKU_SOLUTION = [
+    1, 2, 3, 4,
+    3, 4, 1, 2,
+    2, 1, 4, 3,
+    4, 3, 2, 1,
+  ];
+  const SUDOKU_GIVENS = [0, 2, 5, 7, 8, 10, 13, 15];
+  const sudokuCells = signal(SUDOKU_SOLUTION.map((value, index) => ({
+    value: SUDOKU_GIVENS.includes(index) ? value : 0,
+    given: SUDOKU_GIVENS.includes(index),
+  })));
+  const sudokuSelected = signal(-1);
+  const pickSudoku = (index) => () => {
+    if (finished() || sudokuCells()[index].given) return;
+    sudokuSelected.set(index);
+  };
+  const setSudoku = (n) => () => {
+    const index = sudokuSelected();
+    if (finished() || index < 0) return;
+    const next = sudokuCells().map((cell, i) => i === index ? { ...cell, value: n } : cell);
+    sudokuCells.set(next);
+  };
+  const checkSudoku = () => {
+    if (finished()) return;
+    const cells = sudokuCells();
+    if (cells.some((cell) => !cell.value)) {
+      status.set("Fill every empty square first.");
+      endRound("The puzzle is unfinished. You lost this round.");
+      return;
+    }
+    const ok = cells.every((cell, index) => cell.value === SUDOKU_SOLUTION[index]);
+    endRound(ok ? "Sudoku solved." : "That grid is not correct. You lost this round.");
+  };
+
+  // --- 2048 ---
+  const emptyTwenty = () => Array(16).fill(0);
+  const twenty = signal(spawn(spawn(emptyTwenty())));
+  const twentyCells = computed(() => twenty());
+  function spawn(board) {
+    const open = board.map((v, i) => v ? -1 : i).filter((i) => i >= 0);
+    if (!open.length) return board;
+    const next = board.slice();
+    next[open[Math.floor(Math.random() * open.length)]] = Math.random() < 0.9 ? 2 : 4;
+    return next;
+  }
+  const slide = (line) => {
+    const nums = line.filter(Boolean);
+    const out = [];
+    let gained = 0;
+    for (let i = 0; i < nums.length; i++) {
+      if (nums[i] === nums[i + 1]) {
+        const merged = nums[i] * 2;
+        out.push(merged);
+        gained += merged;
+        i++;
+      } else {
+        out.push(nums[i]);
+      }
+    }
+    while (out.length < 4) out.push(0);
+    return { out, gained };
+  };
+  const move2048 = (dir) => () => {
+    if (finished() || game() !== "2048") return;
+    const board = twenty().slice();
+    const next = emptyTwenty();
+    let moved = false;
+    const read = (x, y) => board[y * 4 + x];
+    const writeLine = (cells, setter) => {
+      const { out } = slide(cells);
+      out.forEach((value, i) => setter(i, value));
+      if (cells.join() !== out.join()) moved = true;
+    };
+    if (dir === "left" || dir === "right") {
+      for (let y = 0; y < 4; y++) {
+        let line = [read(0, y), read(1, y), read(2, y), read(3, y)];
+        if (dir === "right") line = line.reverse();
+        writeLine(line, (i, value) => {
+          const x = dir === "right" ? 3 - i : i;
+          next[y * 4 + x] = value;
+        });
+      }
+    } else {
+      for (let x = 0; x < 4; x++) {
+        let line = [read(x, 0), read(x, 1), read(x, 2), read(x, 3)];
+        if (dir === "down") line = line.reverse();
+        writeLine(line, (i, value) => {
+          const y = dir === "down" ? 3 - i : i;
+          next[y * 4 + x] = value;
+        });
+      }
+    }
+    if (!moved) {
+      status.set("That move does nothing.");
+      return;
+    }
+    const spawned = spawn(next);
+    twenty.set(spawned);
+    if (spawned.some((v) => v >= 64)) {
+      endRound("You reached 64.");
+      return;
+    }
+    status.set("Keep going. Reach 64.");
+    if (!canMove(spawned)) endRound("No moves left. You lost this round.");
+  };
+  function canMove(board) {
+    if (board.some((v) => !v)) return true;
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 4; x++) {
+        const v = board[y * 4 + x];
+        if (x < 3 && v === board[y * 4 + x + 1]) return true;
+        if (y < 3 && v === board[(y + 1) * 4 + x]) return true;
+      }
+    }
+    return false;
+  }
+
+  // --- word ---
+  const WORDS = ["BOARDWALK", "JITNEY", "CASINO"];
+  const answer = WORDS[Math.floor(Math.random() * WORDS.length)];
+  const scramble = signal(answer.split("").sort(() => Math.random() - 0.5).join(""));
+  const wordLetters = signal(scramble().split("").map((ch) => ({ ch, used: false })));
+  const wordGuess = signal("");
+  const addLetter = (index) => () => {
+    if (finished()) return;
+    const letters = wordLetters().map((letter, i) => i === index ? { ...letter, used: true } : letter);
+    if (wordLetters()[index].used) return;
+    wordLetters.set(letters);
+    wordGuess.set(wordGuess() + wordLetters()[index].ch);
+  };
+  const clearWord = () => {
+    if (finished()) return;
+    wordGuess.set("");
+    wordLetters.set(scramble().split("").map((ch) => ({ ch, used: false })));
+  };
+  const submitWord = () => {
+    if (finished()) return;
+    if (wordGuess() === answer) endRound("You got the word.");
+    else endRound("That is not the word. You lost this round.");
+  };
+
+  if (game() === "match3") status.set("Swap neighbors. Score 12 to win. 10 moves.");
+  if (game() === "solitaire") status.set("Tiny deal: ranks 1-4. Build foundations up by suit.");
+  if (game() === "sudoku") status.set("Fill the 4x4 grid, then Check.");
+  if (game() === "2048") status.set("Reach 64.");
+  if (game() === "word") status.set("Tap letters to spell the shore word.");
+</script>
+
+<style>
+  .adriatic-arcade-layer {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    pointer-events: auto;
+  }
+  .adriatic-arcade {
+    width: min(520px, 94vw);
+    max-height: 92vh;
+    overflow: auto;
+    background: #1c1712;
+    color: #f4ead7;
+    border: 2px solid #c9a45a;
+    padding: 12px;
+    box-sizing: border-box;
+    font-size: 16px;
+  }
+  .adriatic-arcade-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .adriatic-arcade-close,
+  .adriatic-arcade button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+    padding: 8px;
+  }
+  .adriatic-arcade-status {
+    margin: 8px 0;
+    line-height: 1.3;
+  }
+  .adriatic-grid {
+    display: grid;
+    gap: 4px;
+  }
+  .match3 { grid-template-columns: repeat(6, 1fr); }
+  .sudoku { grid-template-columns: repeat(4, 1fr); }
+  .twenty { grid-template-columns: repeat(4, 1fr); }
+  .twenty-cell, .adriatic-grid button {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #2b241c;
+    color: #f4ead7;
+    border: 1px solid #c9a45a;
+  }
+  .adriatic-grid button.selected, .solitaire button.selected { outline: 3px solid #ffe08a; }
+  .adriatic-grid button.given { background: #3d3428; }
+  .adriatic-arcade-keys, .solitaire-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+</style>
