@@ -3,6 +3,8 @@ import { rpgjs, tiledMapFolderPlugin } from '@rpgjs/vite';
 import startServer from './src/server';
 
 export default defineConfig({
+  // Relative asset URLs so the same build works at / and at GitHub Pages /ACH1/.
+  base: './',
   optimizeDeps: {
     include: ['pixi.js > @xmldom/xmldom']
   },
