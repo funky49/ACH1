@@ -1,0 +1,141 @@
+<DOMContainer width="100%" height="100%">
+  <div class="adriatic-battle-layer">
+    <div class="adriatic-battle">
+      <div class="adriatic-battle-header">
+        <strong>{{ title() }}</strong>
+        <span>HP {{ health() }}/10</span>
+      </div>
+      <p>{{ status() }}</p>
+      <p>Weapon: {{ weaponName() }} ({{ weaponDamage() }})</p>
+      <div class="adriatic-battle-foes">
+        @for ((foe, index) of foes()) {
+          <button type="button" class={{selected: target() === index}} click={pick(index)}>
+            {{ foe.name }} HP {{ foe.hp }}
+          </button>
+        }
+      </div>
+      @if (!done()) {
+        <div class="adriatic-battle-keys">
+          <button type="button" click={attack}>Attack</button>
+          <button type="button" click={defend}>Defend</button>
+          <button type="button" click={run}>Run</button>
+        </div>
+      }
+      @if (done()) {
+        <button type="button" click={leave}>Continue</button>
+      }
+    </div>
+  </div>
+</DOMContainer>
+
+<script>
+  import { computed, signal } from "canvasengine";
+
+  const { data, onFinish } = defineProps();
+  const payload = computed(() => data() || {});
+  const title = computed(() => payload().title || "Fight");
+  const weaponName = computed(() => payload().weaponName || "Ketchup");
+  const weaponDamage = computed(() => Number(payload().weaponDamage) || 2);
+  const health = signal(Number(payload().health) || 10);
+  const foes = signal((payload().foes || []).map((foe) => ({ ...foe })));
+  const target = signal(0);
+  const status = signal("Attack, defend, or run.");
+  const done = signal(false);
+  const outcome = signal("");
+
+  const pick = (index) => () => {
+    if (foes()[index] && foes()[index].hp > 0) target.set(index);
+  };
+
+  function living() {
+    return foes().filter((foe) => foe.hp > 0);
+  }
+
+  function finish(result, line) {
+    done.set(true);
+    outcome.set(result);
+    status.set(line);
+  }
+
+  function enemyTurn(blocked) {
+    if (blocked) {
+      status.set("You defend. The attacks miss.");
+      return;
+    }
+    let hp = health();
+    const hits = living().map((foe) => {
+      hp -= foe.damage;
+      return foe.name + " hits for " + foe.damage + ".";
+    });
+    health.set(Math.max(0, hp));
+    if (health() <= 0) finish("lose", hits.join(" ") + " You are down.");
+    else status.set(hits.join(" "));
+  }
+
+  const attack = () => {
+    if (done()) return;
+    const list = foes().map((foe) => ({ ...foe }));
+    let index = target();
+    if (!list[index] || list[index].hp <= 0) {
+      index = list.findIndex((foe) => foe.hp > 0);
+      target.set(index);
+    }
+    if (index < 0) return;
+    list[index].hp = Math.max(0, list[index].hp - weaponDamage());
+    foes.set(list);
+    if (!living().length) {
+      finish("win", "You win.");
+      return;
+    }
+    enemyTurn(false);
+  };
+
+  const defend = () => {
+    if (done()) return;
+    enemyTurn(true);
+  };
+
+  const run = () => {
+    if (done()) return;
+    finish("run", "You run.");
+  };
+
+  const leave = () => {
+    if (onFinish) onFinish({ result: outcome(), health: health() });
+  };
+</script>
+
+<style>
+  .adriatic-battle-layer {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    pointer-events: auto;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  .adriatic-battle {
+    width: min(520px, 100%);
+    background: #1c1712;
+    color: #f4ead7;
+    border: 2px solid #c9a45a;
+    padding: 12px;
+    box-sizing: border-box;
+  }
+  .adriatic-battle-header, .adriatic-battle-keys, .adriatic-battle-foes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .adriatic-battle button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+    padding: 8px;
+  }
+  .adriatic-battle button.selected { outline: 3px solid #ffe08a; }
+</style>
