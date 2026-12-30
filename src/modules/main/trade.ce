@@ -1,0 +1,105 @@
+<DOMContainer width="100%" height="100%">
+  <div class="adriatic-trade-layer">
+    <div class="adriatic-trade">
+      <div class="adriatic-trade-header">
+        <strong>{{ title() }}</strong>
+        <button type="button" click={leave}>Leave</button>
+      </div>
+      <p>Cash ${{ cash() }}</p>
+      <p>{{ status() }}</p>
+      @for (treat of treats()) {
+        <div class="adriatic-trade-row">
+          <span>{{ treat.name }} ${{ treat.price }} · have {{ treat.have }}/9</span>
+          <button type="button" click={buy(treat.id)}>Buy</button>
+          <button type="button" click={sell(treat.id)}>Sell</button>
+        </div>
+      }
+    </div>
+  </div>
+</DOMContainer>
+
+<script>
+  import { computed, signal } from "canvasengine";
+
+  const { data, onFinish } = defineProps();
+  const payload = computed(() => data() || {});
+  const title = computed(() => payload().title || "Trade");
+  const cash = signal(Number(payload().cash) || 0);
+  const treats = signal((payload().treats || []).map((treat) => ({ ...treat })));
+  const status = signal("Buy or sell. Carry limit is 9 of each.");
+
+  const buy = (id) => () => {
+    const list = treats().map((treat) => ({ ...treat }));
+    const treat = list.find((item) => item.id === id);
+    if (!treat) return;
+    if (treat.have >= 9) {
+      status.set("You can carry 9 " + treat.name + ".");
+      return;
+    }
+    if (cash() < treat.price) {
+      status.set("Not enough cash.");
+      return;
+    }
+    cash.set(cash() - treat.price);
+    treat.have += 1;
+    treats.set(list);
+    status.set("Bought " + treat.name + ".");
+  };
+
+  const sell = (id) => () => {
+    const list = treats().map((treat) => ({ ...treat }));
+    const treat = list.find((item) => item.id === id);
+    if (!treat) return;
+    if (treat.have <= 0) {
+      status.set("You have no " + treat.name + ".");
+      return;
+    }
+    cash.set(cash() + treat.price);
+    treat.have -= 1;
+    treats.set(list);
+    status.set("Sold " + treat.name + ".");
+  };
+
+  const leave = () => {
+    if (!onFinish) return;
+    const held = {};
+    for (const treat of treats()) held[treat.id] = treat.have;
+    onFinish({ cash: cash(), treats: held });
+  };
+</script>
+
+<style>
+  .adriatic-trade-layer {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    pointer-events: auto;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  .adriatic-trade {
+    width: min(520px, 100%);
+    background: #1c1712;
+    color: #f4ead7;
+    border: 2px solid #c9a45a;
+    padding: 12px;
+    box-sizing: border-box;
+  }
+  .adriatic-trade-header, .adriatic-trade-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    margin: 8px 0;
+  }
+  .adriatic-trade button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+    padding: 8px;
+  }
+</style>

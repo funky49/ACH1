@@ -15,6 +15,7 @@
           <button type="button" click={choose('sudoku')}>Sudoku</button>
           <button type="button" click={choose('2048')}>2048</button>
           <button type="button" click={choose('word')}>Word</button>
+          <button type="button" click={choose('wordscapes')}>Wordscapes</button>
         </div>
       }
 
@@ -80,6 +81,20 @@
           <button type="button" click={move2048('up')}>Up</button>
           <button type="button" click={move2048('down')}>Down</button>
           <button type="button" click={move2048('right')}>Right</button>
+        </div>
+      }
+
+      @if (game() === 'wordscapes') {
+        <p>Found: {{ foundWords().join(', ') || 'none' }}</p>
+        <p>{{scapeGuess() || ' ' }}</p>
+        <div class="adriatic-arcade-keys">
+          @for ((letter, index) of scapeLetters()) {
+            <button type="button" click={addScape(index)}>{{ letter.used ? '·' : letter.ch }}</button>
+          }
+        </div>
+        <div class="adriatic-arcade-keys">
+          <button type="button" click={clearScape}>Clear</button>
+          <button type="button" click={submitScape}>Submit</button>
         </div>
       }
 
@@ -595,6 +610,47 @@
     else endRound("That is not the word.", 0);
   };
 
+  const SCAPES = [
+    { letters: "BOARDW", words: ["BOARD", "ROAD", "DRAW", "WORD", "BROW"] },
+    { letters: "JITNEY", words: ["JITNEY", "TINY", "JEST", "YETI"] },
+    { letters: "CASINO", words: ["CASINO", "COIN", "SONIC", "ICON"] },
+  ];
+  const scapeLetters = signal([]);
+  const scapeGuess = signal("");
+  const scapeWords = signal([]);
+  const foundWords = signal([]);
+  function dealScape() {
+    const puzzle = SCAPES[Math.floor(Math.random() * SCAPES.length)];
+    scapeWords.set(puzzle.words);
+    foundWords.set([]);
+    scapeGuess.set("");
+    scapeLetters.set(puzzle.letters.split("").map((ch) => ({ ch, used: false })));
+    status.set("Spell words from these letters.");
+  }
+  const addScape = (index) => () => {
+    if (finished() || scapeLetters()[index].used) return;
+    scapeLetters.set(scapeLetters().map((letter, i) => i === index ? { ...letter, used: true } : letter));
+    scapeGuess.set(scapeGuess() + scapeLetters()[index].ch);
+  };
+  const clearScape = () => {
+    scapeGuess.set("");
+    scapeLetters.set(scapeLetters().map((letter) => ({ ...letter, used: false })));
+  };
+  const submitScape = () => {
+    if (finished()) return;
+    const guess = scapeGuess();
+    if (!scapeWords().includes(guess) || foundWords().includes(guess)) {
+      status.set("Not a new word.");
+      clearScape();
+      return;
+    }
+    const next = foundWords().concat(guess);
+    foundWords.set(next);
+    clearScape();
+    if (next.length === scapeWords().length) endRound("You found every word.", next.length * 10);
+    else status.set("Found " + guess + ".");
+  };
+
   function startGame(name) {
     if (name === "match3") {
       matchBoard.set(makeMatchBoard());
@@ -620,6 +676,7 @@
       dealWord();
       status.set("Tap letters to spell the shore word.");
     }
+    if (name === "wordscapes") dealScape();
     if (name === "menu") status.set("Pick a game.");
   }
   startGame(chosen());

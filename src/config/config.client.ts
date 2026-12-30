@@ -3,6 +3,8 @@ import { provideMain } from "../modules/main";
 import { provideTiledMap } from "@rpgjs/tiledmap/client";
 import Arcade from "../modules/main/arcade.ce";
 import Casino from "../modules/main/casino.ce";
+import Battle from "../modules/main/battle.ce";
+import Trade from "../modules/main/trade.ce";
 
 const characterSheet = (id: string, image: string) => ({
   id,
@@ -97,6 +99,14 @@ export default {
           {
             id: "casino",
             component: Casino,
+          },
+          {
+            id: "battle",
+            component: Battle,
+          },
+          {
+            id: "trade",
+            component: Trade,
           },
         ],
       },

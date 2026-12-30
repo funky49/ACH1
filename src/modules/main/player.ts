@@ -1,6 +1,7 @@
 import { RpgPlayer, type RpgPlayerHooks } from "@rpgjs/server";
 import { normalizeMapId, readSavedPosition, writeSavedPosition } from "./save";
 import { readCash } from "./wallet";
+import { readProgress, writeProgress } from "./progress";
 
 function savePlayerPosition(player: RpgPlayer) {
   const map = player.getCurrentMap();
@@ -32,6 +33,14 @@ export const player: RpgPlayerHooks = {
     const viewingCoast = mapId === "coast";
     player.through = viewingCoast;
     player.throughEvent = viewingCoast;
+    player.setGraphic("hero");
+    if (mapId === "lobby") {
+      const progress = readProgress();
+      if (progress.health < 10) {
+        progress.health = 10;
+        writeProgress(progress);
+      }
+    }
     savePlayerPosition(player);
   },
   onMove(player: RpgPlayer) {
